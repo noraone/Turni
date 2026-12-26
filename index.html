@@ -95,6 +95,9 @@ body{background:var(--bg);color:var(--text);font-family:'DM Mono',monospace;min-
 .day.vac-sil .dname{color:var(--vac-sil);}
 .day.adj-me .dname{color:rgba(74,158,255,.45);}
 .day.adj-sil .dname{color:rgba(167,139,250,.45);}
+.day.closed{background:repeating-linear-gradient(135deg,#1a1814 0 6px,#26221b 6px 12px);border:1px solid #4a4438;cursor:pointer;}
+.day.closed .dn{color:#8a8070;}
+.day.closed .dname{color:#8a8070;}
 .ndot{position:absolute;top:2px;right:3px;width:11px;height:11px;border-radius:50%;background:#ff3b30;}
 
 /* STATS */
@@ -168,7 +171,7 @@ body{background:var(--bg);color:var(--text);font-family:'DM Mono',monospace;min-
 <div class="hdr">
   <div>
     <div class="title">Turni</div>
-    <div class="subtitle">Calendario lavoro · Due soci ✓ · v30</div>
+    <div class="subtitle">Calendario lavoro · Due soci ✓ · v31</div>
   </div>
   <div class="nav">
     <button class="nav-btn" onclick="changeMonth(-1)">&#8592;</button>
@@ -206,6 +209,7 @@ body{background:var(--bg);color:var(--text);font-family:'DM Mono',monospace;min-
     <div class="leg-item"><div class="leg-dot" style="background:#ff3b30;border-radius:50%"></div>Nota</div>
     <div class="leg-item"><div class="leg-dot" style="background:rgba(74,158,255,.1);border:1px dashed rgba(74,158,255,.4)"></div>Riposo adiac. mio</div>
     <div class="leg-item"><div class="leg-dot" style="background:rgba(167,139,250,.1);border:1px dashed rgba(167,139,250,.4)"></div>Riposo adiac. Silvano</div>
+    <div class="leg-item"><div class="leg-dot" style="background:#26221b;border:1px solid #4a4438"></div>Negozio chiuso (26/12)</div>
   </div>
   <button class="ferie-btn" id="ferieBtn" onclick="toggleSel()">🌴 Segna ferie</button>
   <div class="sel-bar" id="selBar">
@@ -255,8 +259,9 @@ body{background:var(--bg);color:var(--text);font-family:'DM Mono',monospace;min-
   <div class="modal">
     <div class="modal-title" id="mTitle"></div>
     <div class="modal-date" id="mDate"></div>
-    <div class="modal-sec">Stato giornata</div>
-    <div class="opts">
+    <div class="modal-sec" id="optsLbl">Stato giornata</div>
+    <div id="closedHint" style="display:none;font-size:.72rem;line-height:1.5;color:var(--text);background:var(--surface2);border:1px solid var(--border);border-radius:9px;padding:.7rem .9rem;margin-bottom:1.1rem;">🔒 Negozio chiuso: il 26 dicembre non lavora nessuno dei due e il giorno non conta né come lavorato né come riposo.</div>
+    <div class="opts" id="optsBox">
       <button class="opt" id="oW" onclick="selOpt('work')">🟡 Il mio turno</button>
       <button class="opt" id="oO" onclick="selOpt('off')">⚫ Giorno libero</button>
       <button class="opt" id="oV" onclick="selOpt('vacation')">🌴 In ferie</button>
@@ -456,7 +461,10 @@ function isWork(d){
 }
 
 function isVac(st){ return st==='vac-me'||st==='vac-sil'; }
-function getSt(d){ var k=dk(d); return ov[k]||(isWork(d)?'work':'off'); }
+// 26 dicembre: negozio chiuso, non lavora nessuno dei due (vale ogni anno, prevale su tutto)
+function isClosed(d){ return d.getMonth()===11&&d.getDate()===26; }
+function isClosedKey(k){ return String(k).slice(5)==='12-26'; }
+function getSt(d){ if(isClosed(d)) return 'closed'; var k=dk(d); return ov[k]||(isWork(d)?'work':'off'); }
 function isSwap(k){ return sw.some(function(s){return s.d1===k;}); }
 
 function findBlocks(days){
@@ -474,8 +482,8 @@ function findBlocks(days){
 
 function adjDays(){
   var adj={};
-  var me=Object.keys(ov).filter(function(k){return ov[k]==='vac-me';});
-  var sil=Object.keys(ov).filter(function(k){return ov[k]==='vac-sil';});
+  var me=Object.keys(ov).filter(function(k){return ov[k]==='vac-me'&&!isClosedKey(k);});
+  var sil=Object.keys(ov).filter(function(k){return ov[k]==='vac-sil'&&!isClosedKey(k);});
 
   function calc(vacDays, type){
     if(!vacDays.length) return;
@@ -515,7 +523,7 @@ function yearlyCov(){
   var ys=String(cy)+'-';
   var vm=0,vs=0,vmc=0,vsc=0;
   Object.keys(ov).forEach(function(k){
-    if(k.indexOf(ys)!==0) return;
+    if(k.indexOf(ys)!==0||isClosedKey(k)) return;
     if(ov[k]==='vac-me') vm++;
     else if(ov[k]==='vac-sil') vs++;
   });
@@ -885,21 +893,23 @@ function render(){
     var st=getSt(date), isTd=date.toDateString()===TODAY.toDateString();
     var isSw=isSwap(k), hasN=!!(nt[k]&&nt[k].trim()), adjT=adj[k];
     if(st==='work') wc++;
-    else if(!isVac(st)&&!adjT) oc++;
+    else if(st!=='closed'&&!isVac(st)&&!adjT) oc++;
     if(isSw) sc++;
 
     var cls='day';
-    if(st==='vac-me') cls+=' vac-me';
+    if(st==='closed') cls+=' closed';
+    else if(st==='vac-me') cls+=' vac-me';
     else if(st==='vac-sil') cls+=' vac-sil';
     else if(adjT) cls+=' '+adjT;
     else if(st==='work') cls+=' work';
     else cls+=' off';
-    if(isSw) cls+=' swapped';
+    if(isSw&&st!=='closed') cls+=' swapped';
     if(isTd) cls+=' today';
 
     var icon=isVac(st)?'&#127796;':isSw?'&#8644;':st==='work'?'L':'';
     var name=st==='vac-me'?'Io':st==='vac-sil'?'Silvano':'';
     if(adjT&&!isVac(st)){icon='·';name=adjT==='adj-me'?'Io':'Sil';}
+    if(st==='closed'){icon='&#128274;';name='Chiuso';}
 
     var div=document.createElement('div');
     div.className=cls; div.setAttribute('data-key',k);
@@ -941,9 +951,14 @@ function handleClick(k){ if(selMode){handleSel(k);return;} openModal(k); }
 
 function openModal(k){
   mKey=k; var d=kd(k), st=getSt(d);
-  if(isSwap(k)) mOpt='swap';
+  var chiuso=(st==='closed');
+  if(chiuso) mOpt=null;
+  else if(isSwap(k)) mOpt='swap';
   else if(isVac(st)) mOpt='vacation';
   else mOpt=st;
+  document.getElementById('optsBox').style.display=chiuso?'none':'';
+  document.getElementById('optsLbl').style.display=chiuso?'none':'';
+  document.getElementById('closedHint').style.display=chiuso?'block':'none';
   document.getElementById('mTitle').textContent=DF[d.getDay()]+' '+d.getDate();
   document.getElementById('mDate').textContent=d.getDate()+' '+M[d.getMonth()]+' '+d.getFullYear();
   document.getElementById('resetLnk').style.display=(ov[k]||isSwap(k))?'block':'none';
@@ -968,6 +983,7 @@ function saveModal(){
   var k=mKey;
   var nv=document.getElementById('noteIn').value.trim();
   if(nv) nt[k]=nv; else delete nt[k];
+  if(isClosedKey(k)){ closeModal(); render(); saveFB(); return; }   // negozio chiuso: solo la nota, lo stato non si tocca
   var exSw=sw.find(function(s){return s.d1===k;});
   if(exSw&&mOpt!=='swap'){
     swd=swd.filter(function(s){return s.id!==exSw.id;});
@@ -1073,7 +1089,8 @@ function salvaFerie(chi){
   if(!selS) return;
   var from=new Date(selS), to=selE?new Date(selE):new Date(selS);
   var days=[], cur=new Date(from);
-  while(cur<=to){days.push(dk(cur));cur.setDate(cur.getDate()+1);}
+  while(cur<=to){ if(!isClosed(cur)) days.push(dk(cur)); cur.setDate(cur.getDate()+1); }   // il 26/12 (negozio chiuso) non è un giorno di ferie
+  if(!days.length){ alert('Il 26 dicembre il negozio è chiuso: non serve segnare ferie.'); clearSel(); return; }
   var st=chi==='me'?'vac-me':'vac-sil';
   days.forEach(function(k){ov[k]=st;});
   var dest=document.getElementById('destInput').value.trim();
@@ -1085,6 +1102,7 @@ function salvaFerie(chi){
 function analizza(who, days){
   var inv=(who==='silvano'), cL=0, aL=0;
   days.forEach(function(k){
+    if(isClosedKey(k)) return;   // negozio chiuso: non pesa su nessuno
     var base=isWork(kd(k)); // turno naturale del giorno, cambi turno compresi
     if(inv?!base:base) cL++; if(inv?base:!base) aL++;
   });
@@ -1108,7 +1126,7 @@ function renderVac(){
     var r=analizza(v.who==='Io'?'me':'silvano',v.days);
     var b=r.vant?'<span style="font-size:.56rem;color:var(--accent);margin-left:.4rem;">↑ vantaggio</span>':'';
     var destHtml=v.dest?('<div style="font-size:.62rem;color:var(--accent);margin-top:.15rem;cursor:pointer;" onclick="modificaDestinazione('+v.id+')">📍 '+v.dest.replace(/</g,'&lt;').replace(/>/g,'&gt;')+' ✏️</div>'):('<div style="font-size:.6rem;color:var(--muted);margin-top:.15rem;cursor:pointer;text-decoration:underline;" onclick="modificaDestinazione('+v.id+')">+ aggiungi destinazione</div>');
-    return '<div class="item"><div><div class="im">'+v.who+b+'</div><div class="is">'+v.from.getDate()+' '+M[v.from.getMonth()]+' → '+v.to.getDate()+' '+M[v.to.getMonth()]+' '+v.to.getFullYear()+'</div>'+destHtml+'</div><div class="ir"><div class="ic">'+v.workDays+'gg</div><button class="del" onclick="delVac('+v.id+')">✕</button></div></div>';
+    return '<div class="item"><div><div class="im">'+v.who+b+'</div><div class="is">'+v.from.getDate()+' '+M[v.from.getMonth()]+' → '+v.to.getDate()+' '+M[v.to.getMonth()]+' '+v.to.getFullYear()+'</div>'+destHtml+'</div><div class="ir"><div class="ic">'+(v.days||[]).filter(function(d){return !isClosedKey(d);}).length+'gg</div><button class="del" onclick="delVac('+v.id+')">✕</button></div></div>';
   }).join('')+'</div>';
 }
 
